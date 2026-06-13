@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SecureWatch — Online Security Camera</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#0b1320">
+<style>
+:root{
+  --bg:#0b1320;
+  --panel:#15233a;
+  --panel-light:#1e3354;
+  --text:#e6edf3;
+  --muted:#8ea0bf;
+  --accent:#3ddc97;
+  --danger:#ff4d4f;
+  --warn:#ffb020;
+  --border:#28406b;
+}
+*{margin:0;padding:0;box-sizing:border-box;font-family:'Segoe UI',Roboto,sans-serif}
+body{background:var(--bg);color:var(--text);min-height:100vh}
+header{display:flex;justify-content:space-between;align-items:center;padding:16px 24px;background:var(--panel);border-bottom:1px solid var(--border);flex-wrap:wrap;gap:8px}
+header h1{font-size:1.4rem;color:var(--accent)}
+.status-bar{display:flex;align-items:center;gap:8px;font-size:.9rem;color:var(--muted)}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--warn);flex-shrink:0}
+.dot.ok{background:var(--accent)}
+.dot.error{background:var(--danger)}
+.dot.warn{background:var(--warn)}
+.layout{display:grid;grid-template-columns:1fr 340px;gap:20px;padding:20px;max-width:1400px;margin:0 auto}
+.camera-panel{display:flex;flex-direction:column;gap:12px}
+.video-wrap{position:relative;background:#000;border-radius:12px;overflow:hidden;aspect-ratio:16/9}
+video{width:100%;height:100%;object-fit:cover;display:block}
+canvas{display:none}
+.badge{position:absolute;top:12px;padding:6px 12px;border-radius:6px;font-weight:bold;font-size:.85rem;letter-spacing:1px}
+.badge.rec{left:12px;background:rgba(255,77,79,.9);color:#fff;animation:pulse 1.5s infinite}
+.badge.motion{right:12px;background:rgba(255,176,32,.92);color:#1a1a1a}
+.badge.offline{left:12px;top:50%;transform:translateY(-50%);background:rgba(0,0,0,.7);color:var(--muted);font-size:1rem;padding:14px 20px;text-align:center}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.toolbar{display:flex;gap:10px;flex-wrap:wrap}
+.toolbar button, .toolbar select{background:var(--panel-light);color:var(--text);border:1px solid var(--border);padding:10px 16px;border-radius:8px;cursor:pointer;font-size:.95rem}
+.toolbar button:hover{background:var(--border)}
+.toolbar button.active{background:var(--danger);border-color:var(--danger)}
+.sidebar{display:flex;flex-direction:column;gap:16px}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px}
+.card h2{font-size:1rem;margin-bottom:12px;color:var(--accent)}
+.card label{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;font-size:.9rem}
+.card input[type=range]{width:55%}
+.card input[type=number]{width:70px;background:var(--panel-light);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:4px 8px}
+ul{list-style:none;max-height:200px;overflow-y:auto;display:flex;flex-direction:column;gap:6px}
+#eventList li{font-size:.8rem;color:var(--muted);padding:4px 0;border-bottom:1px solid var(--border)}
+#recordingList li{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:.8rem;padding:6px 0;border-bottom:1px solid var(--border)}
+#recordingList li.empty{color:#6b7d99;text-align:center;border:none;justify-content:center}
+#recordingList .meta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#recordingList .actions{display:flex;gap:4px;flex-shrink:0}
+#recordingList button{background:transparent;border:1px solid var(--border);color:var(--text);border-radius:6px;padding:2px 8px;cursor:pointer}
+#recordingList button:hover{background:var(--border)}
+.recordings #clearAllBtn{margin-top:10px;width:100%;background:var(--danger);color:#fff;border:none;padding:8px;border-radius:8px;cursor:pointer;font-size:.85rem}
+dialog{border:none;border-radius:12px;padding:16px;background:var(--panel);max-width:90vw;color:var(--text)}
+dialog video{max-width:80vw;max-height:70vh;display:block;border-radius:8px}
+dialog button{display:block;margin:12px auto 0;padding:8px 24px;background:var(--accent);border:none;border-radius:8px;cursor:pointer;font-weight:bold}
+.empty-hint{color:var(--muted);font-size:.8rem;line-height:1.5}
+@media(max-width:900px){.layout{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>🛡️ SecureWatch</h1>
+  <div class="status-bar">
+    <span id="statusDot" class="dot warn"></span>
+    <span id="statusText">Initializing…</span>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="camera-panel">
+    <div class="video-wrap" id="videoWrap">
+      <video id="video" autoplay muted playsinline></video>
+      <canvas id="overlay"></canvas>
+      <div class="badge rec" id="recBadge" hidden>● REC</div>
+      <div class="badge motion" id="motionBadge" hidden>MOTION DETECTED</div>
+      <div class="badge offline" id="offlineBadge" hidden>Camera not available.<br>Grant camera permission to start monitoring.</div>
+    </div>
+    <div class="toolbar">
+      <select id="cameraSelect" title="Select camera"></select>
+      <button id="snapshotBtn">📸 Snapshot</button>
+      <button id="recordBtn">⏺ Record</button>
+      <button id="fullscreenBtn">⛶ Fullscreen</button>
+    </div>
+  </section>
+
+  <aside class="sidebar">
+    <div class="card">
+      <h2>Detection Settings</h2>
+      <label>Motion detection
+        <input type="checkbox" id="motionToggle" checked>
+      </label>
+      <label>Sensitivity
+        <input type="range" id="sensitivity" min="1" max="100" value="40">
+      </label>
+      <label>Auto-record on motion
+        <input type="checkbox" id="autoRecordToggle" checked>
+      </label>
+      <label>Clip length (sec)
+        <input type="number" id="clipLength" min="3" max="60" value="10">
+      </label>
+    </div>
+
+    <div class="card events">
+      <h2>Activity Log</h2>
+      <ul id="eventList"><li class="empty-hint">No activity yet.</li></ul>
+    </div>
+
+    <div class="card recordings">
+      <h2>Recordings</h2>
+      <ul id="recordingList"></ul>
+      <button id="clearAllBtn">Clear All Recordings</button>
+    </div>
+  </aside>
+</main>
+
+<dialog id="playerDialog">
+  <video id="playerVideo" controls></video>
+  <button id="closePlayer">Close</button>
+</dialog>
+
+<script>
+const video = document.getElementById('video');
+const overlay = document.getElementById('overlay');
+const ctx = overlay.getContext('2d', { willReadFrequently: true });
+
+const DETECT_W = 160, DETECT_H = 120;
+overlay.width = DETECT_W;
+overlay.height = DETECT_H;
+
+let currentStream = null;
+let prevFrame = null;
+let mediaRecorder = null;
+let recordedChunks = [];
+let isRecording = false;
+let motionEnabled = true;
+let sensitivity = 40;
+let autoRecord = true;
+let clipLength = 10;
+let lastMotionTime = 0;
+const MOTION_COOLDOWN = 5000;
+
+// ---------- IndexedDB ----------
+function openDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open('securewatch', 1);
+    req.onupgradeneeded = e => {
+      const db = e.target.result;
+      if (!db.objectStoreNames.contains('recordings')) {
+        db.createObjectStore('recordings', { keyPath: 'id', autoIncrement: true });
+      }
+    };
+    req.onsuccess = e => resolve(e.target.result);
+    req.onerror = e => reject(e.target.error);
+  });
+}
+const dbPromise = openDB();
+
+async function dbAdd(record) {
+  const db = await dbPromise;
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('recordings', 'readwrite');
+    tx.objectStore('recordings').add(record);
+    tx.oncomplete = () => resolve();
+    tx.onerror = e => reject(e.target.error);
+  });
+}
+
+async function dbGetAll() {
+  const db = await dbPromise;
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('recordings', 'readonly');
+    const req = tx.objectStore('recordings').getAll();
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = e => reject(e.target.error);
+  });
+}
+
+async function dbDelete(id) {
+  const db = await dbPromise;
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('recordings', 'readwrite');
+    tx.objectStore('recordings').delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = e => reject(e.target.error);
+  });
+}
+
+async function dbClear() {
+  const db = await dbPromise;
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('recordings', 'readwrite');
+    tx.objectStore('recordings').clear();
+    tx.oncomplete = () => resolve();
+    tx.onerror = e => reject(e.target.error);
+  });
+}
+
+// ---------- Status ----------
+function setStatus(type, text) {
+  document.getElementById('statusDot').className = 'dot ' + type;
+  document.getElementById('statusText').textContent = text;
+}
+
+// ---------- Camera ----------
+async function listCameras() {
+  const devices = await navigator.mediaDevices.enumerateDevices();
+  const cams = devices.filter(d => d.kind === 'videoinput');
+  const select = document.getElementById('cameraSelect');
+  const previousValue = select.value;
+  select.innerHTML = '';
+  cams.forEach((cam, i) => {
+    const opt = document.createElement('option');
+    opt.value = cam.deviceId;
+    opt.textContent = cam.label || `Camera ${i + 1}`;
+    select.appendChild(opt);
+  });
+  if (previousValue && cams.some(c => c.deviceId === previousValue)) {
+    select.value = previousValue;
+  }
+  return cams;
+}
+
+async function startCamera(deviceId) {
+  if (currentStream) {
+    currentStream.getTracks().forEach(t => t.stop());
+    currentStream = null;
+  }
+  const constraints = {
+    video: deviceId ? { deviceId: { exact: deviceId } } : true,
+    audio: true
+  };
+  try {
+    currentStream = await navigator.mediaDevices.getUserMedia(constraints);
+    video.srcObject = currentStream;
+    document.getElementById('offlineBadge').hidden = true;
+    setStatus('ok', 'Camera active — monitoring');
+    await listCameras();
+  } catch (err) {
+    document.getElementById('offlineBadge').hidden = false;
+    setStatus('error', 'Camera error: ' + err.message);
+  }
+}
+
+// ---------- Motion detection ----------
+function detectLoop() {
+  if (motionEnabled && currentStream && video.readyState >= 2) {
+    ctx.drawImage(video, 0, 0, DETECT_W, DETECT_H);
+    const frame = ctx.getImageData(0, 0, DETECT_W, DETECT_H);
+    if (prevFrame) {
+      let diff = 0;
+      for (let i = 0; i < frame.data.length; i += 4) {
+        diff += Math.abs(frame.data[i] - prevFrame.data[i]);
+      }
+      const avgDiff = diff / (DETECT_W * DETECT_H);
+      const threshold = (101 - sensitivity) * 0.5;
+      if (avgDiff > threshold) {
+        onMotionDetected();
+      }
+    }
+    prevFrame = frame;
+  }
+  setTimeout(detectLoop, 300);
+}
+
+function onMotionDetected() {
+  const now = Date.now();
+  const badge = document.getElementById('motionBadge');
+  badge.hidden = false;
+  clearTimeout(badge._timer);
+  badge._timer = setTimeout(() => { badge.hidden = true; }, 1500);
+
+  if (now - lastMotionTime < MOTION_COOLDOWN) return;
+  lastMotionTime = now;
+  logEvent('Motion detected');
+  if (autoRecord && !isRecording) {
+    startRecording(clipLength * 1000, true);
+  }
+}
+
+function logEvent(text) {
+  const list = document.getElementById('eventList');
+  if (list.firstChild && list.firstChild.classList && list.firstChild.classList.contains('empty-hint')) {
+    list.innerHTML = '';
+  }
+  const li = document.createElement('li');
+  li.textContent = `${new Date().toLocaleTimeString()} — ${text}`;
+  list.insertBefore(li, list.firstChild);
+  while (list.children.length > 50) list.removeChild(list.lastChild);
+}
+
+// ---------- Recording ----------
+function startRecording(autoStopMs, isAuto = false) {
+  if (!currentStream || isRecording) return;
+  recordedChunks = [];
+  try {
+    mediaRecorder = new MediaRecorder(currentStream, { mimeType: 'video/webm' });
+  } catch (err) {
+    logEvent('Recording failed: ' + err.message);
+    return;
+  }
+  mediaRecorder.ondataavailable = e => {
+    if (e.data.size > 0) recordedChunks.push(e.data);
+  };
+  mediaRecorder.onstop = async () => {
+    const blob = new Blob(recordedChunks, { type: 'video/webm' });
+    await dbAdd({ timestamp: Date.now(), type: isAuto ? 'motion' : 'manual', blob });
+    logEvent(`Recording saved (${isAuto ? 'motion-triggered' : 'manual'})`);
+    await refreshRecordings();
+  };
+  mediaRecorder.start();
+  isRecording = true;
+  document.getElementById('recBadge').hidden = false;
+  const btn = document.getElementById('recordBtn');
+  btn.textContent = '⏹ Stop';
+  btn.classList.add('active');
+  if (autoStopMs) {
+    setTimeout(() => { if (isRecording) stopRecording(); }, autoStopMs);
+  }
+}
+
+function stopRecording() {
+  if (mediaRecorder && isRecording) {
+    mediaRecorder.stop();
+    isRecording = false;
+    document.getElementById('recBadge').hidden = true;
+    const btn = document.getElementById('recordBtn');
+    btn.textContent = '⏺ Record';
+    btn.classList.remove('active');
+  }
+}
+
+// ---------- Snapshot ----------
+function takeSnapshot() {
+  if (!currentStream || !video.videoWidth) {
+    logEvent('Snapshot failed: camera not ready');
+    return;
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  canvas.getContext('2d').drawImage(video, 0, 0);
+  canvas.toBlob(blob => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `snapshot-${Date.now()}.png`;
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+  logEvent('Snapshot taken');
+}
+
+// ---------- Recordings list ----------
+async function refreshRecordings() {
+  const recs = await dbGetAll();
+  recs.sort((a, b) => b.timestamp - a.timestamp);
+  const list = document.getElementById('recordingList');
+  list.innerHTML = '';
+  if (recs.length === 0) {
+    list.innerHTML = '<li class="empty">No recordings yet</li>';
+    return;
+  }
+  recs.forEach(rec => {
+    const li = document.createElement('li');
+
+    const meta = document.createElement('span');
+    meta.className = 'meta';
+    meta.textContent = `${new Date(rec.timestamp).toLocaleString()} (${rec.type})`;
+
+    const actions = document.createElement('div');
+    actions.className = 'actions';
+
+    const playBtn = document.createElement('button');
+    playBtn.textContent = '▶';
+    playBtn.title = 'Play';
+    playBtn.onclick = () => playRecording(rec.blob);
+
+    const downloadBtn = document.createElement('button');
+    downloadBtn.textContent = '⬇';
+    downloadBtn.title = 'Download';
+    downloadBtn.onclick = () => downloadRecording(rec.blob, rec.timestamp);
+
+    const deleteBtn = document.createElement('button');
+    deleteBtn.textContent = '🗑';
+    deleteBtn.title = 'Delete';
+    deleteBtn.onclick = async () => { await dbDelete(rec.id); await refreshRecordings(); };
+
+    actions.append(playBtn, downloadBtn, deleteBtn);
+    li.append(meta, actions);
+    list.appendChild(li);
+  });
+}
+
+function playRecording(blob) {
+  const dialog = document.getElementById('playerDialog');
+  const playerVideo = document.getElementById('playerVideo');
+  playerVideo.src = URL.createObjectURL(blob);
+  dialog.showModal();
+}
+
+function downloadRecording(blob, timestamp) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `recording-${timestamp}.webm`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// ---------- Event wiring ----------
+document.getElementById('cameraSelect').addEventListener('change', e => startCamera(e.target.value));
+document.getElementById('snapshotBtn').addEventListener('click', takeSnapshot);
+document.getElementById('recordBtn').addEventListener('click', () => isRecording ? stopRecording() : startRecording());
+document.getElementById('fullscreenBtn').addEventListener('click', () => {
+  const wrap = document.getElementById('videoWrap');
+  if (!document.fullscreenElement) wrap.requestFullscreen();
+  else document.exitFullscreen();
+});
+document.getElementById('motionToggle').addEventListener('change', e => {
+  motionEnabled = e.target.checked;
+  prevFrame = null;
+});
+document.getElementById('sensitivity').addEventListener('input', e => sensitivity = Number(e.target.value));
+document.getElementById('autoRecordToggle').addEventListener('change', e => autoRecord = e.target.checked);
+document.getElementById('clipLength').addEventListener('change', e => clipLength = Math.max(3, Number(e.target.value) || 10));
+document.getElementById('clearAllBtn').addEventListener('click', async () => {
+  if (confirm('Delete all saved recordings?')) {
+    await dbClear();
+    await refreshRecordings();
+    logEvent('All recordings cleared');
+  }
+});
+document.getElementById('closePlayer').addEventListener('click', () => {
+  const dialog = document.getElementById('playerDialog');
+  const playerVideo = document.getElementById('playerVideo');
+  playerVideo.pause();
+  playerVideo.removeAttribute('src');
+  dialog.close();
+});
+document.getElementById('playerDialog').addEventListener('close', () => {
+  document.getElementById('playerVideo').removeAttribute('src');
+});
+
+// ---------- Init ----------
+(async function init() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    setStatus('error', 'Camera API not supported in this browser');
+    document.getElementById('offlineBadge').hidden = false;
+    return;
+  }
+  setStatus('warn', 'Requesting camera access…');
+  await listCameras();
+  await startCamera();
+  detectLoop();
+  await refreshRecordings();
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+{
+  "name": "SecureWatch - Online Security Camera",
+  "short_name": "SecureWatch",
+  "description": "Browser-based security camera with live monitoring, motion detection, snapshots, and recording.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b1320",
+  "theme_color": "#0b1320",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
